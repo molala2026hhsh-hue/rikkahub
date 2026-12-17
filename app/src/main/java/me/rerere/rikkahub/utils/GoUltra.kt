@@ -29,10 +29,12 @@ fun goUltraUploadPageUrl(servers: List<McpServerConfig>): String? {
         endpointPath.endsWith("/sse") -> endpointPath.dropLast(4)
         else -> endpointPath.substringBeforeLast('/', "")
     }.trimEnd('/')
+    // 不把 MCP 地址里可能带的账号凭据复制到浏览器地址栏。
+    val authority = uri.encodedAuthority.orEmpty().substringAfterLast('@')
 
     return Uri.Builder()
         .scheme(scheme)
-        .encodedAuthority(uri.encodedAuthority)
+        .encodedAuthority(authority)
         .encodedPath("$basePath/go-ultra.html")
         .build()
         .toString()
