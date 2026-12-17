@@ -1,0 +1,131 @@
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/FilesPicker.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/FilesPicker.kt
+--- a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/FilesPicker.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/FilesPicker.kt
+@@ -122,6 +122,7 @@ internal fun FilesPicker(
+     onPickAudio: () -> Unit,
+     onPickFile: () -> Unit,
+     onSketch: () -> Unit,
++    onOpenGoUltra: () -> Unit,
+     onStartVoiceMode: (() -> Unit)? = null,
+ ) {
+     val settings = LocalSettings.current
+@@ -204,6 +205,7 @@ internal fun FilesPicker(
+                         add(AttachmentAction(HugeIcons.Camera01, R.string.take_picture, onTakePic))
+                         add(AttachmentAction(HugeIcons.Image02, R.string.photo, onPickImage))
+                         add(AttachmentAction(HugeIcons.PaintBoard, R.string.sketch, onSketch))
++                        add(AttachmentAction(HugeIcons.Image02, R.string.go_ultra_media, onOpenGoUltra))
+                         if (provider != null && provider is ProviderSetting.Google) {
+                             add(AttachmentAction(HugeIcons.Video01, R.string.video, onPickVideo))
+                             add(AttachmentAction(HugeIcons.MusicNote03, R.string.audio, onPickAudio))
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
+--- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
+@@ -1,5 +1,6 @@
+ package me.rerere.rikkahub.ui.pages.chat
+ 
++import android.content.Intent
+ import android.net.Uri
+ import androidx.activity.ComponentActivity
+ import androidx.activity.compose.BackHandler
+@@ -101,6 +102,7 @@ import me.rerere.rikkahub.ui.hooks.EditStateContent
+ import me.rerere.rikkahub.ui.hooks.useEditState
+ import me.rerere.rikkahub.ui.pages.home.isHomeTwoPane
+ import me.rerere.rikkahub.utils.base64Decode
++import me.rerere.rikkahub.utils.goUltraUploadPageUrl
+ import me.rerere.rikkahub.utils.navigateToChatPage
+ import org.koin.androidx.compose.koinViewModel
+ import org.koin.compose.koinInject
+@@ -576,6 +578,8 @@ private fun ChatFilesPickerSheet(
+     onStartVoiceMode: () -> Unit,
+     onDismiss: () -> Unit,
+ ) {
++    val context = LocalContext.current
++    val toaster = LocalToaster.current
+     val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
+     val focusManager = LocalFocusManager.current
+     val keyboardController = LocalSoftwareKeyboardController.current
+@@ -621,6 +625,21 @@ private fun ChatFilesPickerSheet(
+             onPickAudio = attachmentPickerActions.onPickAudio,
+             onPickFile = attachmentPickerActions.onPickFile,
+             onSketch = attachmentPickerActions.onSketch,
++            onOpenGoUltra = {
++                val uploadPage = goUltraUploadPageUrl(setting.mcpServers)
++                if (uploadPage == null) {
++                    toaster.show(
++                        "先在 MCP 设置里连接闪灵（名称包含“闪灵”或“shining”），再来传画面。",
++                        type = ToastType.Error,
++                    )
++                } else {
++                    dismissAll()
++                    context.startActivity(
++                        Intent(Intent.ACTION_VIEW, Uri.parse(uploadPage))
++                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++                    )
++                }
++            },
+             onStartVoiceMode = if (
+                 setting.getSelectedASRProvider()?.supportsServerVadVoiceMode == true &&
+                 voiceState.phase == VoicePhase.Off
+diff --git a/app/src/main/java/me/rerere/rikkahub/utils/GoUltra.kt b/app/src/main/java/me/rerere/rikkahub/utils/GoUltra.kt
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/utils/GoUltra.kt
+@@ -0,0 +1,38 @@
++package me.rerere.rikkahub.utils
++
++import android.net.Uri
++import me.rerere.rikkahub.data.ai.mcp.McpServerConfig
++import me.rerere.rikkahub.data.ai.mcp.serverUrl
++
++/**
++ * 从已连接的闪灵 MCP 地址推出同源的 Go Ultra 上传页。
++ *
++ * 页面与 MCP 服务同源，所以登录状态和上传请求都留在这个页面里，
++ * 不经过聊天模型，也不需要另外保存一份服务器地址或密码。
++ */
++fun goUltraUploadPageUrl(servers: List<McpServerConfig>): String? {
++    val enabled = servers.filter { it.commonOptions.enable }
++    val server = enabled.firstOrNull { config ->
++        val label = "${config.commonOptions.name} ${config.serverUrl}".lowercase()
++        label.contains("闪灵") || label.contains("shining")
++    } ?: enabled.singleOrNull()
++    val rawUrl = server?.serverUrl?.trim().orEmpty()
++    if (rawUrl.isBlank()) return null
++
++    val uri = Uri.parse(rawUrl)
++    val scheme = uri.scheme?.lowercase()
++    if ((scheme != "http" && scheme != "https") || uri.encodedAuthority.isNullOrBlank()) return null
++
++    val endpointPath = uri.encodedPath.orEmpty().trimEnd('/')
++    val basePath = when {
++        endpointPath.endsWith("/mcp") -> endpointPath.dropLast(4)
++        endpointPath.endsWith("/sse") -> endpointPath.dropLast(4)
++        else -> endpointPath.substringBeforeLast('/', "")
++    }.trimEnd('/')
++
++    return Uri.Builder()
++        .scheme(scheme)
++        .encodedAuthority(uri.encodedAuthority)
++        .encodedPath("$basePath/go-ultra.html")
++        .build()
++        .toString()
++}
+diff --git a/app/src/main/res/values-zh/strings.xml b/app/src/main/res/values-zh/strings.xml
+--- a/app/src/main/res/values-zh/strings.xml
++++ b/app/src/main/res/values-zh/strings.xml
+@@ -1969,4 +1969,5 @@
+   <string name="media_creation_page_add_reference_image">添加参考图片</string>
+   <string name="setting_provider_page_remove_provider_override">移除提供商重写</string>
+   <string name="error_card_copy_message">复制错误消息</string>
++  <string name="go_ultra_media">Go Ultra 画面</string>
+ </resources>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1967,4 +1967,5 @@
+   <string name="media_creation_page_add_reference_image">Add reference image</string>
+   <string name="setting_provider_page_remove_provider_override">Remove provider override</string>
+   <string name="error_card_copy_message">Copy error message</string>
++  <string name="go_ultra_media">Go Ultra media</string>
+ </resources>
