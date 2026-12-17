@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.components.ai
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -80,8 +83,11 @@ import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.ui.components.ui.ExtensionSelector
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import me.rerere.rikkahub.utils.formatNumber
+import me.rerere.rikkahub.utils.goUltraUploadPageUrl
+import me.rerere.ui.toast.ToastType
 import me.rerere.workspace.WorkspaceShellStatus
 import org.koin.compose.koinInject
 
@@ -125,6 +131,8 @@ internal fun FilesPicker(
     onStartVoiceMode: (() -> Unit)? = null,
 ) {
     val settings = LocalSettings.current
+    val context = LocalContext.current
+    val toaster = LocalToaster.current
     val provider = chatModel?.findProvider(providers = settings.providers)
     val navController = LocalNavController.current
     val workspaceRepository: WorkspaceRepository = koinInject()
@@ -214,6 +222,30 @@ internal fun FilesPicker(
                         }
                     }
                 )
+
+                // 独立于普通聊天附件：素材直接交给闪灵保存，不进入模型上下文。
+                FilledTonalButton(
+                    onClick = {
+                        val uploadPage = goUltraUploadPageUrl(settings.mcpServers)
+                        if (uploadPage == null) {
+                            toaster.show(
+                                "先在 MCP 设置里连接闪灵（名称包含“闪灵”或“shining”），再来传画面。",
+                                type = ToastType.Error,
+                            )
+                        } else {
+                            onDismiss()
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(uploadPage))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                ) {
+                    Icon(HugeIcons.Image02, contentDescription = null)
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Go Ultra 画面")
+                }
 
                 // 分段列表：各项按显示条件依次占位，首尾项才有大圆角
                 val showWorkspace = workspaces.isNotEmpty()
